@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Email Filter & Dedup Tool</title>
+  <script src="lib/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #d9e1ee;
+      --danger: #dc2626;
+      --ok: #16a34a;
+      --warn: #d97706;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    header {
+      background: linear-gradient(135deg, #1d4ed8, #3b82f6);
+      color: #fff;
+      padding: 32px 24px;
+    }
+    header h1 { margin: 0 0 8px; font-size: 30px; }
+    header p { margin: 0; opacity: .92; }
+    main { max-width: 1120px; margin: 24px auto 48px; padding: 0 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, .05);
+    }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    h2 { margin: 0 0 14px; font-size: 20px; }
+    h3 { margin: 16px 0 8px; font-size: 16px; }
+    label { display: block; font-weight: 650; margin-bottom: 6px; }
+    input[type="file"], select, input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 15px;
+      background: #fff;
+    }
+    .row { margin-bottom: 14px; }
+    .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+    .checkbox-row { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+    .checkbox-row input { width: 18px; height: 18px; }
+    button {
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: var(--primary-dark); }
+    button:disabled { background: #a5b4fc; cursor: not-allowed; }
+    .secondary { background: #475569; }
+    .secondary:hover { background: #334155; }
+    .status {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #eff6ff;
+      color: #1e40af;
+      margin-top: 12px;
+      white-space: pre-line;
+    }
+    .status.error { background: #fef2f2; color: var(--danger); }
+    .status.ok { background: #f0fdf4; color: var(--ok); }
+    .status.warn { background: #fffbeb; color: var(--warn); }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { border: 1px solid var(--border); padding: 7px 8px; text-align: left; vertical-align: top; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    th { background: #f1f5f9; }
+    .preview-wrap { overflow: auto; max-height: 320px; border: 1px solid var(--border); border-radius: 10px; }
+    .steps { margin: 0; padding-left: 20px; }
+    .pill { display: inline-block; background: #e0f2fe; color: #075985; border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 700; margin-right: 6px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+    @media (max-width: 760px) { .summary-grid { grid-template-columns: repeat(2, 1fr); } }
+    .metric { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: #fafafa; }
+    .metric strong { display: block; font-size: 22px; }
+    .metric span { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Email Filter & Dedup Tool</h1>
+    <p>Runs locally in your browser. Files are not uploaded. Supports .xlsx, .xlsm, .xls and .csv files that Excel / WPS can open.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>How to use</h2>
+      <ol class="steps">
+        <li>Click “Choose File” and select the Excel file to process.</li>
+        <li>Select the sheet and the email column.</li>
+        <li>Confirm whether the first row is a header row.</li>
+        <li>Click “Process and Download Result”.</li>
+        <li>The downloaded Excel file will contain two sheets: “Original Data” and “Final Result”.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>1. Select file and field</h2>
+      <div class="grid">
+        <div class="row">
+          <label for="fileInput">Excel / CSV File</label>
+          <input id="fileInput" type="file" accept=".xlsx,.xlsm,.xls,.csv" />
+          <div class="hint">The file is read locally in your browser and is not uploaded.</div>
+        </div>
+        <div class="row">
+          <label for="sheetSelect">Sheet</label>
+          <select id="sheetSelect" disabled></select>
+        </div>
+        <div class="row">
+          <label for="emailColSelect">Email Column</label>
+          <select id="emailColSelect" disabled></select>
+          <div class="hint">The tool validates emails using this column, while keeping full original rows in the output.</div>
+        </div>
+        <div class="row">
+          <label>Options</label>
+          <div class="checkbox-row">
+            <input id="hasHeader" type="checkbox" checked />
+            <span>First row is header</span>
+          </div>
+          <div class="hint">Uncheck this if the first row already contains data.</div>
+        </div>
+      </div>
+      <button id="processBtn" disabled>Process and Download Result</button>
+      <button id="resetBtn" class="secondary" type="button">Reset</button>
+      <div id="status" class="status" style="display:none"></div>
+    </section>
+
+    <section class="card" id="summaryCard" style="display:none">
+      <h2>Processing Summary</h2>
+      <div class="summary-grid">
+        <div class="metric"><strong id="metricRows">0</strong><span>Data Rows</span></div>
+        <div class="metric"><strong id="metricValid">0</strong><span>Valid Unique</span></div>
+        <div class="metric"><strong id="metricRejected">0</strong><span>Removed Count</span></div>
+        <div class="metric"><strong id="metricDup">0</strong><span>Duplicates</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>File Preview</h2>
+      <div class="hint" id="previewHint">After selecting a file, the first few rows will be shown to help confirm the email column.</div>
+      <div class="preview-wrap" id="previewWrap" style="display:none">
+        <table id="previewTable"></table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Local Validation Rules</h2>
+      <p><span class="pill">Offline</span><span class="pill">Original file unchanged</span><span class="pill">Case-insensitive dedupe</span></p>
+      <ul>
+        <li>The email must contain exactly one <code>@</code>.</li>
+        <li>The parts before and after <code>@</code> cannot be empty. Spaces, Chinese characters and other obviously invalid characters are not allowed.</li>
+        <li>The domain must contain a dot. Domain labels cannot start or end with a dot or hyphen.</li>
+        <li>The top-level domain must be in the built-in common TLD list.</li>
+        <li>Duplicates are detected using lowercase emails. The first occurrence is kept.</li>
+      </ul>
+    </section>
+  </main>
+
+<script>
+'use strict';
+
+let workbook = null;
+let currentFileName = '';
+let currentRows = [];
+
+const els = {
+  fileInput: document.getElementById('fileInput'),
+  sheetSelect: document.getElementById('sheetSelect'),
+  emailColSelect: document.getElementById('emailColSelect'),
+  hasHeader: document.getElementById('hasHeader'),
+  processBtn: document.getElementById('processBtn'),
+  resetBtn: document.getElementById('resetBtn'),
+  status: document.getElementById('status'),
+  previewWrap: document.getElementById('previewWrap'),
+  previewTable: document.getElementById('previewTable'),
+  previewHint: document.getElementById('previewHint'),
+  summaryCard: document.getElementById('summaryCard'),
+  metricRows: document.getElementById('metricRows'),
+  metricValid: document.getElementById('metricValid'),
+  metricRejected: document.getElementById('metricRejected'),
+  metricDup: document.getElementById('metricDup'),
+};
+
+const COMMON_TLDS = new Set(('com net org edu gov mil int cn hk tw mo uk us ca au nz ' +
+  'de fr it es nl be ch at se no dk fi ie pt pl cz hu ro gr ru ua jp kr sg my th vn ph id in br mx ar cl co za ae sa tr il ' +
+  'io ai me tv cc biz info name pro mobi online site tech app dev cloud shop store xyz top vip club live email company group ltd inc ' +
+  'work life world today news media digital studio design finance systems software network agency center solutions services support international')
+  .split(/\s+/));
+
+els.fileInput.addEventListener('change', handleFileChange);
+els.sheetSelect.addEventListener('change', loadSelectedSheet);
+els.hasHeader.addEventListener('change', () => {
+  populateColumnSelect();
+  renderPreview();
+});
+els.processBtn.addEventListener('click', processAndDownload);
+els.resetBtn.addEventListener('click', resetAll);
+
+function showStatus(message, type = '') {
+  els.status.textContent = message;
+  els.status.className = 'status' + (type ? ' ' + type : '');
+  els.status.style.display = 'block';
+}
+
+function clearStatus() {
+  els.status.style.display = 'none';
+  els.status.textContent = '';
+}
+
+async function handleFileChange(event) {
+  clearStatus();
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  currentFileName = file.name;
+  try {
+    if (typeof XLSX === 'undefined') {
+      throw new Error('Missing local Excel library: lib/xlsx.full.min.js. Please make sure the tool folder is complete.');
+    }
+    const buffer = await file.arrayBuffer();
+    workbook = XLSX.read(buffer, { type: 'array', cellDates: false, raw: false });
+    if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+      throw new Error('No sheet was found.');
+    }
+
+    els.sheetSelect.innerHTML = '';
+    workbook.SheetNames.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      els.sheetSelect.appendChild(opt);
+    });
+    els.sheetSelect.disabled = false;
+    loadSelectedSheet();
+    showStatus('File loaded successfully: ' + file.name + '\nPlease select the email column and start processing.', 'ok');
+  } catch (err) {
+    resetWorkbookOnly();
+    showStatus('Failed to read file: ' + err.message, 'error');
+  }
+}
+
+function loadSelectedSheet() {
+  if (!workbook) return;
+  const sheetName = els.sheetSelect.value;
+  const ws = workbook.Sheets[sheetName];
+  currentRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false, blankrows: false });
+  currentRows = normalizeRows(currentRows);
+  populateColumnSelect();
+  renderPreview();
+  els.processBtn.disabled = currentRows.length === 0;
+}
+
+function normalizeRows(rows) {
+  const maxCols = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  return rows.map(r => {
+    const out = r.slice();
+    while (out.length < maxCols) out.push('');
+    return out;
+  });
+}
+
+function populateColumnSelect() {
+  els.emailColSelect.innerHTML = '';
+  if (!currentRows.length) {
+    els.emailColSelect.disabled = true;
+    return;
+  }
+  const maxCols = currentRows.reduce((m, r) => Math.max(m, r.length), 0);
+  const headerRow = currentRows[0] || [];
+  let guessedIndex = 0;
+
+  for (let i = 0; i < maxCols; i++) {
+    const label = els.hasHeader.checked ? String(headerRow[i] || '').trim() : '';
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = columnName(i) + (label ? ' - ' + label : '');
+    els.emailColSelect.appendChild(opt);
+
+    const lower = label.toLowerCase();
+    if (/^(email|e-mail|mail|邮箱|电子邮箱|邮件|邮箱地址)$/i.test(lower) || lower.includes('email') || lower.includes('邮箱')) {
+      guessedIndex = i;
+    }
+  }
+  els.emailColSelect.value = String(guessedIndex);
+  els.emailColSelect.disabled = false;
+}
+
+function renderPreview() {
+  if (!currentRows.length) {
+    els.previewWrap.style.display = 'none';
+    els.previewHint.textContent = 'After selecting a file, the first few rows will be shown to help confirm the email column.';
+    return;
+  }
+  const rows = currentRows.slice(0, Math.min(12, currentRows.length));
+  const maxCols = Math.min(currentRows.reduce((m, r) => Math.max(m, r.length), 0), 20);
+  let html = '<thead><tr>';
+  for (let c = 0; c < maxCols; c++) html += '<th>' + escapeHtml(columnName(c)) + '</th>';
+  html += '</tr></thead><tbody>';
+  rows.forEach((row, idx) => {
+    html += '<tr>';
+    for (let c = 0; c < maxCols; c++) {
+      const tag = els.hasHeader.checked && idx === 0 ? 'th' : 'td';
+      html += '<' + tag + '>' + escapeHtml(row[c] == null ? '' : String(row[c])) + '</' + tag + '>';
+    }
+    html += '</tr>';
+  });
+  html += '</tbody>';
+  els.previewTable.innerHTML = html;
+  els.previewWrap.style.display = 'block';
+  els.previewHint.textContent = 'Showing first ' + rows.length + ' rows and first ' + maxCols + ' columns.';
+}
+
+function processAndDownload() {
+  clearStatus();
+  if (!currentRows.length) {
+    showStatus('Please select a file first.', 'error');
+    return;
+  }
+  const emailCol = Number(els.emailColSelect.value);
+  if (!Number.isInteger(emailCol) || emailCol < 0) {
+    showStatus('Please select the email column.', 'error');
+    return;
+  }
+
+  const result = processRows(currentRows, emailCol, els.hasHeader.checked);
+  const outWb = buildOutputWorkbook(result);
+  const base = stripExtension(currentFileName || 'email_data');
+  const outName = base + '_email_filter_result_' + timestamp() + '.xlsx';
+  XLSX.writeFile(outWb, outName, { bookType: 'xlsx' });
+
+  els.summaryCard.style.display = 'block';
+  els.metricRows.textContent = String(result.dataRowCount);
+  els.metricValid.textContent = String(result.validRows.length);
+  els.metricRejected.textContent = String(result.rejectedRows.length);
+  els.metricDup.textContent = String(result.duplicateCount);
+
+  const extraWarn = result.csvText.length > 32767 ? '\nNote: the comma-separated email summary exceeds Excel single-cell limit. A2 has been truncated. See the table in “Final Result” for the full list.' : '';
+  showStatus('Processing complete. Downloaded file: ' + outName + '\nValid Unique：' + result.validRows.length + ' rows\nRemoved Count：' + result.rejectedRows.length + ' rows\nDuplicates：' + result.duplicateCount + ' rows' + extraWarn, 'ok');
+}
+
+function processRows(rows, emailCol, hasHeader) {
+  const maxCols = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const header = buildHeaders(rows, maxCols, hasHeader);
+  const startIndex = hasHeader ? 1 : 0;
+  const seen = new Set();
+  const validRows = [];
+  const rejectedRows = [];
+  const annotatedRows = [];
+  const validEmails = [];
+  let duplicateCount = 0;
+
+  for (let i = startIndex; i < rows.length; i++) {
+    const row = rows[i];
+    const raw = String(row[emailCol] == null ? '' : row[emailCol]).trim();
+    const normalized = raw.toLowerCase();
+    const check = validateEmail(normalized);
+    const originalRowNumber = i + 1;
+
+    if (check.valid) {
+      if (seen.has(normalized)) {
+        duplicateCount++;
+        const item = { row: row.slice(), normalizedEmail: normalized, status: 'Removed', reason: 'Duplicate email', originalRowNumber };
+        rejectedRows.push(item);
+        annotatedRows.push(item);
+      } else {
+        seen.add(normalized);
+        validEmails.push(normalized);
+        const item = { row: row.slice(), normalizedEmail: normalized, status: 'Kept', reason: '', originalRowNumber };
+        validRows.push(item);
+        annotatedRows.push(item);
+      }
+    } else {
+      const item = { row: row.slice(), normalizedEmail: normalized, status: 'Removed', reason: check.reason, originalRowNumber };
+      rejectedRows.push(item);
+      annotatedRows.push(item);
+    }
+  }
+
+  return {
+    sourceSheetName: els.sheetSelect.value,
+    header,
+    maxCols,
+    validRows,
+    rejectedRows,
+    annotatedRows,
+    validEmails,
+    duplicateCount,
+    dataRowCount: Math.max(0, rows.length - startIndex),
+    csvText: validEmails.join(','),
+  };
+}
+
+function buildHeaders(rows, maxCols, hasHeader) {
+  const headers = [];
+  const first = rows[0] || [];
+  for (let c = 0; c < maxCols; c++) {
+    let text = hasHeader ? String(first[c] || '').trim() : '';
+    if (!text) text = 'Original Column ' + (c + 1);
+    headers.push(text);
+  }
+  return headers;
+}
+
+function buildOutputWorkbook(result) {
+  const wb = XLSX.utils.book_new();
+
+  const originalAoA = [result.header.concat(['Email Status', 'Status Note'])];
+  result.annotatedRows.forEach(item => {
+    originalAoA.push(padRow(item.row, result.maxCols).concat([item.status, item.reason]));
+  });
+  const originalWs = XLSX.utils.aoa_to_sheet(originalAoA);
+  XLSX.utils.book_append_sheet(wb, originalWs, 'Original Data');
+
+  const csvForCell = result.csvText.length <= 32767 ? result.csvText : result.csvText.slice(0, 32767);
+  const finalAoA = [
+    ['Valid Unique Emails CSV'],
+    [csvForCell],
+    [],
+    ['Note'],
+    [result.csvText.length <= 32767 ? 'Cell A2 contains all valid unique emails separated by English commas only.' : 'The result exceeds Excel single-cell limit of 32767 characters. A2 has been truncated. See the table below for the full result.'],
+    [],
+    ['Valid Unique Email Count', result.validRows.length],
+    ['Removed Count', result.rejectedRows.length],
+    ['Duplicate Email Count', result.duplicateCount],
+    ['Source Sheet', result.sourceSheetName],
+    [],
+    result.header.concat(['Normalized Email', 'Original Row Number']),
+  ];
+  result.validRows.forEach(item => {
+    finalAoA.push(padRow(item.row, result.maxCols).concat([item.normalizedEmail, item.originalRowNumber]));
+  });
+  const finalWs = XLSX.utils.aoa_to_sheet(finalAoA);
+  XLSX.utils.book_append_sheet(wb, finalWs, 'Final Result');
+
+  setColumnWidths(originalWs, result.maxCols + 2);
+  setColumnWidths(finalWs, Math.max(result.maxCols + 2, 2));
+
+  return wb;
+}
+
+function validateEmail(email) {
+  if (!email) return { valid: false, reason: 'Email is empty' };
+  if (email.length > 254) return { valid: false, reason: 'Email length exceeds 254 characters' };
+  if (/\s/.test(email) || email.includes('\u00a0')) return { valid: false, reason: 'Contains spaces or invisible whitespace characters' };
+
+  const atMatches = email.match(/@/g);
+  if (!atMatches) return { valid: false, reason: 'Missing @' };
+  if (atMatches.length !== 1) return { valid: false, reason: 'The number of @ signs is not 1' };
+
+  const [localPart, domainPart] = email.split('@');
+  if (!localPart) return { valid: false, reason: 'Local part before @ is empty' };
+  if (localPart.length > 64) return { valid: false, reason: 'Local part before @ exceeds 64 characters' };
+  if (!domainPart) return { valid: false, reason: 'Domain after @ is empty' };
+
+  if (localPart.startsWith('.') || localPart.endsWith('.')) return { valid: false, reason: 'Local part cannot start or end with a dot' };
+  if (localPart.includes('..')) return { valid: false, reason: 'Local part contains consecutive dots' };
+  if (!/^[a-z0-9!#$%&'*+\-/=?^_`{|}~.]+$/.test(localPart)) return { valid: false, reason: 'Local part contains invalid characters' };
+
+  if (!domainPart.includes('.')) return { valid: false, reason: 'Domain is missing a dot' };
+  if (domainPart.startsWith('.') || domainPart.endsWith('.')) return { valid: false, reason: 'Domain cannot start or end with a dot' };
+  if (domainPart.startsWith('-') || domainPart.endsWith('-')) return { valid: false, reason: 'Domain cannot start or end with a hyphen' };
+  if (domainPart.includes('..')) return { valid: false, reason: 'Domain contains consecutive dots' };
+
+  const labels = domainPart.split('.');
+  for (const label of labels) {
+    if (!label) return { valid: false, reason: 'Domain label is empty' };
+    if (label.length > 63) return { valid: false, reason: 'Domain label exceeds 63 characters' };
+    if (label.startsWith('-') || label.endsWith('-')) return { valid: false, reason: 'Domain label cannot start or end with a hyphen' };
+    if (!/^[a-z0-9-]+$/.test(label)) return { valid: false, reason: 'Domain contains invalid characters' };
+  }
+
+  const tld = labels[labels.length - 1];
+  if (tld.length < 2) return { valid: false, reason: 'Top-level domain is too short' };
+  if (!/^[a-z]+$/.test(tld)) return { valid: false, reason: 'Top-level domain contains non-letter characters' };
+  if (!COMMON_TLDS.has(tld)) return { valid: false, reason: 'Top-level domain is not in the built-in common list' };
+
+  return { valid: true, reason: '' };
+}
+
+function padRow(row, len) {
+  const out = row.slice();
+  while (out.length < len) out.push('');
+  return out;
+}
+
+function columnName(index) {
+  let n = index + 1;
+  let s = '';
+  while (n > 0) {
+    const m = (n - 1) % 26;
+    s = String.fromCharCode(65 + m) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+function setColumnWidths(ws, count) {
+  ws['!cols'] = Array.from({ length: count }, (_, i) => ({ wch: i === 0 ? 18 : 22 }));
+}
+
+function stripExtension(name) {
+  return String(name).replace(/\.[^.]+$/, '');
+}
+
+function timestamp() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+}
+
+function resetWorkbookOnly() {
+  workbook = null;
+  currentRows = [];
+  els.sheetSelect.innerHTML = '';
+  els.sheetSelect.disabled = true;
+  els.emailColSelect.innerHTML = '';
+  els.emailColSelect.disabled = true;
+  els.processBtn.disabled = true;
+  els.previewWrap.style.display = 'none';
+  els.summaryCard.style.display = 'none';
+}
+
+function resetAll() {
+  els.fileInput.value = '';
+  currentFileName = '';
+  resetWorkbookOnly();
+  clearStatus();
+  els.previewHint.textContent = 'After selecting a file, the first few rows will be shown to help confirm the email column.';
+}
+</script>
+</body>
+</html>
